@@ -313,20 +313,20 @@ export const fetchRoles = async () => {
 
 export const addUser = async (data: any) => {
   const sqlite = await getDb();
-  const res = await sqlite.execute(
+  
+  // Create user
+  const userRes = await sqlite.execute(
     'INSERT INTO users (email, full_name, password, assembly_id) VALUES (?, ?, ?, ?)',
-    [data.email, data.full_name, data.password, data.assembly_id]
+    [data.email, data.full_name, data.password, data.assembly_id || 1]
   );
   
-  // Get last insert id (Tauri sqlite doesn't return it directly in execute, but we can query it)
-  const last = await sqlite.select<{ id: number }[]>('SELECT last_insert_rowid() as id');
-  const userId = last[0].id;
+  const userId = userRes.lastInsertId;
 
-  await sqlite.execute(
+  // Add role
+  return await sqlite.execute(
     'INSERT INTO role_users (role_id, user_id) VALUES (?, ?)',
     [data.role_id, userId]
   );
-  return res;
 };
 
 export const deleteUser = async (id: number) => {

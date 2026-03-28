@@ -11,7 +11,7 @@
     "sql:allow-load",
     "fs:allow-copy-file",
     "fs:allow-read-file",
-    "path:allow-app-data-dir",
+    "core:path:default",
     "dialog:allow-save"
   ]
 }

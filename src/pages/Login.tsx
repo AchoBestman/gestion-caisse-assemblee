@@ -38,7 +38,7 @@ const Login: React.FC = () => {
       display: 'flex', 
       alignItems: 'center', 
       justifyContent: 'center',
-      background: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)'
+      //background: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)'
     }}>
       <div className="glass card animate-in" style={{ width: '400px', padding: '2.5rem' }}>
         <div style={{ textAlign: 'center', marginBottom: '2rem' }}>

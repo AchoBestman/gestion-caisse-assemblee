@@ -29,6 +29,7 @@ import {
   deleteExercise,
   getExerciseStats,
   addTitleSimple,
+  updateTransaction,
   Title, 
   Transaction,
   Exercise
@@ -38,6 +39,7 @@ import { useAuth } from '../context/AuthContext';
 import { exportTransactionsToExcel, exportTransactionsToPDF } from '../utils/exportUtils';
 
 interface BulkEntryItem {
+  id?: number; // Existing transaction ID
   title_id?: number;
   title_name: string;
   amount: string;
@@ -157,15 +159,44 @@ const Transactions: React.FC = () => {
 
   const handleOpenBulk = () => {
     const activeTitles = titles.filter(t => t.is_active !== 0);
-    const initialItems = activeTitles.map(t => ({
-      title_id: t.id,
-      title_name: t.name,
-      amount: '',
-      percentage: '10',
-      type: t.name.toLowerCase().includes('dime') ? 'dime' : 
-            t.name.toLowerCase().includes('mission') ? 'missionnaire' : 'increase',
-      is_exempt: false
-    }));
+    const existingMap = new Map();
+    transactions.forEach(tx => {
+      existingMap.set(tx.title_id, tx);
+    });
+
+    const initialItems: BulkEntryItem[] = [];
+
+    // Add all active titles (filled if transaction exists, empty if not)
+    activeTitles.forEach(t => {
+      const existing = existingMap.get(t.id);
+      initialItems.push({
+        id: existing?.id,
+        title_id: t.id,
+        title_name: t.name,
+        amount: existing ? (existing.percentage ? '' : existing.amount.toString()) : '',
+        percentage: existing?.percentage?.toString() || '10',
+        type: existing?.type || (t.name.toLowerCase().includes('dime') ? 'dime' : 
+                                  t.name.toLowerCase().includes('mission') ? 'missionnaire' : 'increase'),
+        is_exempt: existing?.is_exempt === 1
+      });
+    });
+
+    // Add any inactive titles that have transactions in this exercise (so we can still edit them)
+    transactions.forEach(tx => {
+      const isAlreadyAdded = initialItems.some(item => item.title_id === tx.title_id);
+      if (!isAlreadyAdded) {
+        initialItems.push({
+          id: tx.id,
+          title_id: tx.title_id,
+          title_name: tx.title_name || 'Titre inconnu',
+          amount: tx.percentage ? '' : tx.amount.toString(),
+          percentage: tx.percentage?.toString() || '10',
+          type: tx.type,
+          is_exempt: tx.is_exempt === 1
+        });
+      }
+    });
+
     setBulkItems(initialItems);
     setShowBulkForm(true);
   };
@@ -191,8 +222,8 @@ const Transactions: React.FC = () => {
     e.preventDefault();
     const itemsToProcess = bulkItems.filter(item => 
       (item.title_name.trim() !== '' && parseFloat(item.amount) > 0) || 
-      item.type === 'dime' || 
-      item.type === 'missionnaire'
+      (item.title_name.trim() !== '' && (item.type === 'dime' || item.type === 'missionnaire')) ||
+      item.id // Always process if it already exists (might be zeroing it out)
     );
     
     if (itemsToProcess.length === 0) {
@@ -201,31 +232,47 @@ const Transactions: React.FC = () => {
     }
 
     try {
-      const transactionsToCreate = [];
+      const toCreate = [];
+      const toUpdate = [];
+
       for (const item of itemsToProcess) {
         let titleId = item.title_id;
-        
-        // Handle on-the-fly title creation
         if (item.isNew && item.title_name.trim()) {
           titleId = await addTitleSimple(item.title_name.trim());
         }
 
         if (titleId) {
           const isDynamic = item.type === 'dime' || item.type === 'missionnaire';
-          transactionsToCreate.push({
+          const data: any = {
             title_id: titleId,
             date: new Date(selectedExercise!.year, selectedExercise!.month - 1, 1).toISOString().split('T')[0],
             type: item.type,
             amount: isDynamic ? 0 : parseFloat(item.amount) || 0,
             is_exempt: item.is_exempt ? 1 : 0,
-            percentage: isDynamic ? parseFloat(item.percentage) || 0 : undefined,
+            percentage: isDynamic ? parseFloat(item.percentage) || 0 : null,
             exercise_id: selectedExercise!.id
-          });
+          };
+
+          if (item.id) {
+            toUpdate.push({ id: item.id, data });
+          } else if (parseFloat(item.amount) > 0 || isDynamic) {
+            toCreate.push(data);
+          }
         }
       }
 
-      await addBatchTransactions(transactionsToCreate as any, user!.assembly_id, selectedExercise!.id);
-      showToast(`${transactionsToCreate.length} transactions enregistrées !`);
+      // Perform updates
+      for (const update of toUpdate) {
+        // Only update if it's not a newly created title (though shouldn't happen here)
+        await updateTransaction(update.id, update.data);
+      }
+
+      // Perform creations
+      if (toCreate.length > 0) {
+        await addBatchTransactions(toCreate, user!.assembly_id, selectedExercise!.id);
+      }
+
+      showToast(`Mise à jour effectuée !`);
       setShowBulkForm(false);
       loadExerciseData();
     } catch (err) {
@@ -374,7 +421,9 @@ const Transactions: React.FC = () => {
             <p style={{ color: 'var(--text-secondary)' }}>Gestion des transactions pour la période</p>
           </div>
           <button className="btn btn-primary" onClick={showBulkForm ? () => setShowBulkForm(false) : handleOpenBulk}>
-            {showBulkForm ? <><X size={18} /> Fermer la saisie</> : <><Plus size={18} /> Saisie Groupée</>}
+            {showBulkForm ? <><X size={18} /> Fermer la saisie</> : (
+              transactions.length > 0 ? <><Save size={18} /> Modifier l'exercice</> : <><Plus size={18} /> Saisie Groupée</>
+            )}
           </button>
         </div>
       </header>
@@ -384,7 +433,7 @@ const Transactions: React.FC = () => {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
             <h3 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <Save size={20} color="var(--primary)" />
-              Saisie Groupée - {selectedExercise?.libelle}
+              {transactions.length > 0 ? "Modifier l'exercice" : "Saisie Groupée"} - {selectedExercise?.libelle}
             </h3>
             <button className="btn glass" onClick={addEmptyBulkItem} style={{ fontSize: '0.8rem', padding: '0.4rem 0.8rem' }}>
               <Plus size={16} /> Nouveau Titre (Hors liste)
@@ -448,7 +497,7 @@ const Transactions: React.FC = () => {
 
           <div style={{ marginTop: '2rem', display: 'flex', justifyContent: 'flex-end' }}>
             <button className="btn btn-primary" onClick={handleBulkSubmit} style={{ minWidth: '200px' }}>
-              Enregistrer l'exercice
+              {transactions.length > 0 ? "Mettre à jour l'exercice" : "Enregistrer l'exercice"}
             </button>
           </div>
         </div>

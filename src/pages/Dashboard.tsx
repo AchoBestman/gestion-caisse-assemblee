@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { save } from '@tauri-apps/plugin-dialog';
 import { copyFile } from '@tauri-apps/plugin-fs';
-import { appDataDir, join } from '@tauri-apps/plugin-path';
+import { appDataDir, join } from '@tauri-apps/api/path';
 import { getStats, fetchTransactions } from '../db';
 import { useAuth } from '../context/AuthContext';
 

@@ -35,8 +35,8 @@ const Users: React.FC = () => {
     email: '',
     full_name: '',
     password: '',
-    role_id: 3, // Default to 'user'
-    assembly_id: 1
+    role_id: 0,
+    assembly_id: 0
   });
 
   const [editingUser, setEditingUser] = useState<any>(null);
@@ -63,6 +63,17 @@ const Users: React.FC = () => {
       setAssemblies(assRes);
       setRoles(rolesRes);
       setUsers(usersRes);
+
+      // Set defaults for new user form
+      const defaultRole = rolesRes.find((r: any) => r.slug === 'user')?.id || rolesRes[0]?.id || 0;
+      const defaultAssembly = assRes[0]?.id || 0;
+      
+      setNewUser(prev => ({
+        ...prev,
+        role_id: prev.role_id || defaultRole,
+        assembly_id: prev.assembly_id || defaultAssembly
+      }));
+
     } catch (err) {
       showToast("Erreur lors du chargement des données", "error");
     } finally {
@@ -72,11 +83,25 @@ const Users: React.FC = () => {
 
   const handleAddUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!newUser.assembly_id) {
+      showToast("Veuillez sélectionner une assemblée", "error");
+      return;
+    }
+    if (!newUser.role_id) {
+      showToast("Veuillez sélectionner un rôle", "error");
+      return;
+    }
     try {
       await addUser(newUser);
       showToast("Utilisateur créé avec succès");
       setShowAddModal(false);
-      setNewUser({ email: '', full_name: '', password: '', role_id: 3, assembly_id: 1 });
+      setNewUser({ 
+        email: '', 
+        full_name: '', 
+        password: '', 
+        role_id: roles.find((r: any) => r.slug === 'user')?.id || roles[0]?.id || 0, 
+        assembly_id: assemblies[0]?.id || 0 
+      });
       loadData();
     } catch (err) {
       showToast("Erreur lors de la création", "error");
