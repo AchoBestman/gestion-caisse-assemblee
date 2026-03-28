@@ -136,5 +136,11 @@ pub fn get_migrations() -> Vec<Migration> {
             sql: "ALTER TABLE caisses ADD COLUMN description TEXT;",
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 11,
+            description: "add sort_order to titles",
+            sql: "ALTER TABLE titles ADD COLUMN sort_order INTEGER DEFAULT 0;",
+            kind: MigrationKind::Up,
+        },
     ]
 }

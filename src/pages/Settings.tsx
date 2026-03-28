@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Plus, Tag, Trash2, AlertCircle, Edit2, Check, X, Search, Eye, EyeOff } from 'lucide-react';
-import { fetchTitles, addTitle, updateTitle, deleteTitle, updateTitleStatus, Title } from '../db';
+import { Plus, Tag, Trash2, AlertCircle, Edit2, Check, X, Search, Eye, EyeOff, ArrowUp, ArrowDown } from 'lucide-react';
+import { fetchTitles, addTitle, updateTitle, deleteTitle, updateTitleStatus, Title, updateTitleOrder } from '../db';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 
@@ -16,6 +16,31 @@ const Settings: React.FC = () => {
       await loadTitles();
     } catch (err: any) {
       showToast(err.message || "Erreur lors de l'ajour", 'error');
+    }
+  };
+
+  const handleMove = async (index: number, direction: 'up' | 'down') => {
+    const newIndex = direction === 'up' ? index - 1 : index + 1;
+    if (newIndex < 0 || newIndex >= titles.length) return;
+
+    const item1 = titles[index];
+    const item2 = titles[newIndex];
+
+    try {
+      // Swap order values
+      const order1 = item1.sort_order;
+      const order2 = item2.sort_order;
+      
+      // If order is equal (e.g. both 0), we need to ensure they have distinct orders
+      const finalOrder1 = order1 === order2 ? (direction === 'up' ? order1 - 1 : order1 + 1) : order2;
+      const finalOrder2 = order1;
+
+      await updateTitleOrder(item1.id, finalOrder1);
+      await updateTitleOrder(item2.id, finalOrder2);
+      
+      await loadTitles();
+    } catch (err) {
+      showToast("Erreur lors du déplacement", "error");
     }
   };
 
@@ -158,7 +183,7 @@ const Settings: React.FC = () => {
           <div className="titles-list" style={{ display: 'grid', gap: '0.8rem' }}>
             {titles
               .filter(t => t.name.toLowerCase().includes(searchTerm.toLowerCase()))
-              .map(title => (
+              .map((title, index) => (
               <div key={title.id} className="glass" style={{ padding: '0.8rem 1rem', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', border: '1px solid var(--glass-border)' }}>
                 {editingId === title.id ? (
                   <div style={{ display: 'flex', gap: '0.5rem', width: '100%' }}>
@@ -178,10 +203,30 @@ const Settings: React.FC = () => {
                   </div>
                 ) : (
                   <>
-                    <span style={{ fontWeight: 500, color: title.is_active === 0 ? 'var(--text-secondary)' : 'inherit', textDecoration: title.is_active === 0 ? 'line-through' : 'none' }}>
-                      {title.name}
-                      {title.is_active === 0 && <span style={{ marginLeft: '0.5rem', fontSize: '0.7rem', opacity: 0.6 }}>(Inactif)</span>}
-                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                        <button 
+                          className="btn-icon" 
+                          style={{ padding: 0 }} 
+                          disabled={index === 0 || !!searchTerm}
+                          onClick={() => handleMove(index, 'up')}
+                        >
+                          <ArrowUp size={14} style={{ opacity: (index === 0 || !!searchTerm) ? 0.2 : 0.6 }} />
+                        </button>
+                        <button 
+                          className="btn-icon" 
+                          style={{ padding: 0 }}
+                          disabled={index === titles.length - 1 || !!searchTerm}
+                          onClick={() => handleMove(index, 'down')}
+                        >
+                          <ArrowDown size={14} style={{ opacity: (index === titles.length - 1 || !!searchTerm) ? 0.2 : 0.6 }} />
+                        </button>
+                      </div>
+                      <span style={{ fontWeight: 500, color: title.is_active === 0 ? 'var(--text-secondary)' : 'inherit', textDecoration: title.is_active === 0 ? 'line-through' : 'none' }}>
+                        {title.name}
+                        {title.is_active === 0 && <span style={{ marginLeft: '0.5rem', fontSize: '0.7rem', opacity: 0.6 }}>(Inactif)</span>}
+                      </span>
+                    </div>
                     <div style={{ display: 'flex', gap: '0.5rem' }}>
                       <button 
                         onClick={() => handleToggleStatus(title.id, title.is_active)}

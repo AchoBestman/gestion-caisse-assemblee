@@ -13,6 +13,7 @@ export interface Title {
   id: number;
   name: string;
   is_active: number;
+  sort_order: number;
 }
 
 export interface Transaction {
@@ -133,17 +134,21 @@ export const getTitheBase = async (assembly_id: number, datePrefix?: string, exe
 
 export const fetchTitles = async () => {
   const sqlite = await getDb();
-  return await sqlite.select<Title[]>('SELECT * FROM titles ORDER BY name ASC');
+  return await sqlite.select<Title[]>('SELECT * FROM titles ORDER BY sort_order ASC, name ASC');
 };
 
 export const addTitle = async (name: string) => {
   const sqlite = await getDb();
-  return await sqlite.execute('INSERT INTO titles (name) VALUES (?)', [name]);
+  const resOrder = await sqlite.select<any[]>('SELECT MAX(sort_order) as max_order FROM titles');
+  const nextOrder = (resOrder[0]?.max_order || 0) + 1;
+  return await sqlite.execute('INSERT INTO titles (name, sort_order) VALUES (?, ?)', [name, nextOrder]);
 };
 
 export const addTitleSimple = async (name: string) => {
   const sqlite = await getDb();
-  await sqlite.execute('INSERT OR IGNORE INTO titles (name) VALUES (?)', [name]);
+  const resOrder = await sqlite.select<any[]>('SELECT MAX(sort_order) as max_order FROM titles');
+  const nextOrder = (resOrder[0]?.max_order || 0) + 1;
+  await sqlite.execute('INSERT OR IGNORE INTO titles (name, sort_order) VALUES (?, ?)', [name, nextOrder]);
   const res = await sqlite.select<{id: number}[]>('SELECT id FROM titles WHERE name = ?', [name]);
   return res[0].id;
 };
@@ -156,6 +161,14 @@ export const updateTitle = async (id: number, name: string) => {
 export const updateTitleStatus = async (id: number, isActive: number) => {
   const sqlite = await getDb();
   return await sqlite.execute('UPDATE titles SET is_active = ? WHERE id = ?', [isActive, id]);
+};
+
+export const updateTitleOrder = async (titleId: number, newOrder: number) => {
+  const sqlite = await getDb();
+  return await sqlite.execute(
+    'UPDATE titles SET sort_order = ? WHERE id = ?',
+    [newOrder, titleId]
+  );
 };
 
 export const deleteTitle = async (id: number) => {

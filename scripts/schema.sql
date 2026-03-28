@@ -53,7 +53,8 @@ CREATE TABLE IF NOT EXISTS role_users (
 CREATE TABLE IF NOT EXISTS titles (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
-    is_active INTEGER DEFAULT 1
+    is_active INTEGER DEFAULT 1,
+    sort_order INTEGER DEFAULT 0
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_titles_name ON titles(name);
