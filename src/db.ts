@@ -26,6 +26,7 @@ export interface Transaction {
   percentage?: number;
   is_active?: number;
   exercise_id?: number | null;
+  description?: string;
 }
 
 export interface Exercise {
@@ -85,8 +86,8 @@ export const fetchTransactions = async (assembly_id: number) => {
 export const addTransaction = async (data: Omit<Transaction, 'id' | 'title_name' | 'is_active'>, assembly_id: number) => {
   const sqlite = await getDb();
   return await sqlite.execute(
-    'INSERT INTO caisses (title_id, date, type, amount, is_exempt, percentage, assembly_id, exercise_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    [data.title_id, data.date, data.type, data.amount, data.is_exempt || 0, data.percentage || null, assembly_id, data.exercise_id || null]
+    'INSERT INTO caisses (title_id, date, type, amount, is_exempt, percentage, assembly_id, exercise_id, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [data.title_id, data.date, data.type, data.amount, data.is_exempt || 0, data.percentage || null, assembly_id, data.exercise_id || null, data.description || '']
   );
 };
 
@@ -94,8 +95,8 @@ export const addBatchTransactions = async (transactions: Omit<Transaction, 'id' 
   const sqlite = await getDb();
   for (const tx of transactions) {
      await sqlite.execute(
-      'INSERT INTO caisses (title_id, date, type, amount, is_exempt, percentage, assembly_id, exercise_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [tx.title_id, tx.date, tx.type, tx.amount, tx.is_exempt || 0, tx.percentage || null, assembly_id, exercise_id || tx.exercise_id || null]
+      'INSERT INTO caisses (title_id, date, type, amount, is_exempt, percentage, assembly_id, exercise_id, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [tx.title_id, tx.date, tx.type, tx.amount, tx.is_exempt || 0, tx.percentage || null, assembly_id, exercise_id || tx.exercise_id || null, tx.description || '']
     );
   }
 };
@@ -103,8 +104,8 @@ export const addBatchTransactions = async (transactions: Omit<Transaction, 'id' 
 export const updateTransaction = async (id: number, data: Omit<Transaction, 'id' | 'title_name' | 'is_active'>) => {
   const sqlite = await getDb();
   return await sqlite.execute(
-    'UPDATE caisses SET title_id = ?, date = ?, type = ?, amount = ?, is_exempt = ?, percentage = ?, exercise_id = ? WHERE id = ?',
-    [data.title_id, data.date, data.type, data.amount, data.is_exempt || 0, data.percentage || null, data.exercise_id || null, id]
+    'UPDATE caisses SET title_id = ?, date = ?, type = ?, amount = ?, is_exempt = ?, percentage = ?, exercise_id = ?, description = ? WHERE id = ?',
+    [data.title_id, data.date, data.type, data.amount, data.is_exempt || 0, data.percentage || null, data.exercise_id || null, data.description || '', id]
   );
 };
 

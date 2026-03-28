@@ -74,6 +74,7 @@ CREATE TABLE IF NOT EXISTS caisses (
     date TEXT NOT NULL,
     type TEXT NOT NULL, -- 'increase' or 'decrease'
     amount REAL NOT NULL,
+    description TEXT,
     is_exempt INTEGER DEFAULT 0,
     percentage REAL,
     assembly_id INTEGER DEFAULT 1,

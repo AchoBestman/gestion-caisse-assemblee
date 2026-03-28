@@ -130,5 +130,11 @@ pub fn get_migrations() -> Vec<Migration> {
             sql: "INSERT OR IGNORE INTO roles (slug, name) VALUES ('user', 'Utilisateur');",
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 10,
+            description: "add description to caisses",
+            sql: "ALTER TABLE caisses ADD COLUMN description TEXT;",
+            kind: MigrationKind::Up,
+        },
     ]
 }

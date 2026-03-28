@@ -8,11 +8,8 @@ import {
   Plus, 
   X, 
   Trash2, 
-  ArrowUp, 
-  ArrowDown, 
   Save,
   ArrowLeft,
-  Calendar,
   ChevronRight,
   TrendingUp,
   TrendingDown,
@@ -38,15 +35,21 @@ import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import { exportTransactionsToExcel, exportTransactionsToPDF } from '../utils/exportUtils';
 
+interface SubEntry {
+  id?: number;
+  amount: string;
+  description: string;
+  date: string;
+}
+
 interface BulkEntryItem {
-  id?: number; // Existing transaction ID
   title_id?: number;
   title_name: string;
-  amount: string;
-  percentage: string;
   type: string;
   is_exempt: boolean;
   isNew?: boolean;
+  entries: SubEntry[]; // Multiple transactions for this title
+  percentage: string; // For special types
 }
 
 const Transactions: React.FC = () => {
@@ -68,7 +71,10 @@ const Transactions: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [showExerciseModal, setShowExerciseModal] = useState(false);
   const [showBulkForm, setShowBulkForm] = useState(false);
+  const [subEntryModal, setSubEntryModal] = useState<{ index: number } | null>(null);
   const [showConfirmDelete, setShowConfirmDelete] = useState<{type: 'exercise' | 'transaction', id: number} | null>(null);
+  const [expandedTitles, setExpandedTitles] = useState<number[]>([]);
+  const [reportFormat, setReportFormat] = useState<'standard' | 'detailed'>('standard');
 
   // Form states
   const [newExercise, setNewExercise] = useState({
@@ -159,40 +165,51 @@ const Transactions: React.FC = () => {
 
   const handleOpenBulk = () => {
     const activeTitles = titles.filter(t => t.is_active !== 0);
-    const existingMap = new Map();
+    const existingGrouped = new Map<number, Transaction[]>();
+    
     transactions.forEach(tx => {
-      existingMap.set(tx.title_id, tx);
+      if (!existingGrouped.has(tx.title_id)) {
+        existingGrouped.set(tx.title_id, []);
+      }
+      existingGrouped.get(tx.title_id)!.push(tx);
     });
 
     const initialItems: BulkEntryItem[] = [];
 
-    // Add all active titles (filled if transaction exists, empty if not)
+    // Add all active titles
     activeTitles.forEach(t => {
-      const existing = existingMap.get(t.id);
+      const existing = existingGrouped.get(t.id) || [];
       initialItems.push({
-        id: existing?.id,
         title_id: t.id,
         title_name: t.name,
-        amount: existing ? (existing.percentage ? '' : existing.amount.toString()) : '',
-        percentage: existing?.percentage?.toString() || '10',
-        type: existing?.type || (t.name.toLowerCase().includes('dime') ? 'dime' : 
-                                  t.name.toLowerCase().includes('mission') ? 'missionnaire' : 'increase'),
-        is_exempt: existing?.is_exempt === 1
+        type: existing[0]?.type || (t.name.toLowerCase().includes('dime') ? 'dime' : 
+                                     t.name.toLowerCase().includes('mission') ? 'missionnaire' : 'increase'),
+        is_exempt: existing[0]?.is_exempt === 1,
+        percentage: existing[0]?.percentage?.toString() || '10',
+        entries: existing.map(e => ({
+          id: e.id,
+          amount: e.amount.toString(),
+          description: e.description || '',
+          date: e.date
+        }))
       });
     });
 
-    // Add any inactive titles that have transactions in this exercise (so we can still edit them)
-    transactions.forEach(tx => {
-      const isAlreadyAdded = initialItems.some(item => item.title_id === tx.title_id);
-      if (!isAlreadyAdded) {
+    // Add any inactive titles that have transactions
+    existingGrouped.forEach((txs, titleId) => {
+      if (!initialItems.some(item => item.title_id === titleId)) {
         initialItems.push({
-          id: tx.id,
-          title_id: tx.title_id,
-          title_name: tx.title_name || 'Titre inconnu',
-          amount: tx.percentage ? '' : tx.amount.toString(),
-          percentage: tx.percentage?.toString() || '10',
-          type: tx.type,
-          is_exempt: tx.is_exempt === 1
+          title_id: titleId,
+          title_name: txs[0].title_name || 'Titre inconnu',
+          type: txs[0].type,
+          is_exempt: txs[0].is_exempt === 1,
+          percentage: txs[0].percentage?.toString() || '10',
+          entries: txs.map(e => ({
+            id: e.id,
+            amount: e.amount.toString(),
+            description: e.description || '',
+            date: e.date
+          }))
         });
       }
     });
@@ -204,11 +221,15 @@ const Transactions: React.FC = () => {
   const addEmptyBulkItem = () => {
     setBulkItems([...bulkItems, {
       title_name: '',
-      amount: '',
-      percentage: '10',
       type: 'increase',
       is_exempt: false,
-      isNew: true
+      isNew: true,
+      entries: [{
+        amount: '',
+        description: '',
+        date: new Date(selectedExercise!.year, selectedExercise!.month - 1, 1).toISOString().split('T')[0]
+      }],
+      percentage: '10'
     }]);
   };
 
@@ -218,12 +239,23 @@ const Transactions: React.FC = () => {
     setBulkItems(newItems);
   };
 
+  const updateSubEntries = (index: number, entries: SubEntry[]) => {
+    const newItems = [...bulkItems];
+    newItems[index] = { ...newItems[index], entries };
+    setBulkItems(newItems);
+  };
+
+  const calculateTotal = (entries: SubEntry[]) => entries.reduce((acc, curr) => acc + (parseFloat(curr.amount) || 0), 0);
+
   const handleBulkSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    
+    // Filter items that have either existing IDs (to update) or new entries with amounts
     const itemsToProcess = bulkItems.filter(item => 
-      (item.title_name.trim() !== '' && parseFloat(item.amount) > 0) || 
-      (item.title_name.trim() !== '' && (item.type === 'dime' || item.type === 'missionnaire')) ||
-      item.id // Always process if it already exists (might be zeroing it out)
+      item.entries.some(e => parseFloat(e.amount) > 0) || 
+      item.type === 'dime' || 
+      item.type === 'missionnaire' ||
+      item.entries.some(e => e.id)
     );
     
     if (itemsToProcess.length === 0) {
@@ -243,27 +275,30 @@ const Transactions: React.FC = () => {
 
         if (titleId) {
           const isDynamic = item.type === 'dime' || item.type === 'missionnaire';
-          const data: any = {
-            title_id: titleId,
-            date: new Date(selectedExercise!.year, selectedExercise!.month - 1, 1).toISOString().split('T')[0],
-            type: item.type,
-            amount: isDynamic ? 0 : parseFloat(item.amount) || 0,
-            is_exempt: item.is_exempt ? 1 : 0,
-            percentage: isDynamic ? parseFloat(item.percentage) || 0 : null,
-            exercise_id: selectedExercise!.id
-          };
+          
+          for (const entry of item.entries) {
+            const data: any = {
+              title_id: titleId,
+              date: entry.date,
+              type: item.type,
+              amount: isDynamic ? 0 : parseFloat(entry.amount) || 0,
+              is_exempt: item.is_exempt ? 1 : 0,
+              percentage: isDynamic ? parseFloat(item.percentage) || 0 : null,
+              exercise_id: selectedExercise!.id,
+              description: entry.description
+            };
 
-          if (item.id) {
-            toUpdate.push({ id: item.id, data });
-          } else if (parseFloat(item.amount) > 0 || isDynamic) {
-            toCreate.push(data);
+            if (entry.id) {
+              toUpdate.push({ id: entry.id, data });
+            } else if (parseFloat(entry.amount) > 0 || isDynamic) {
+              toCreate.push(data);
+            }
           }
         }
       }
 
       // Perform updates
       for (const update of toUpdate) {
-        // Only update if it's not a newly created title (though shouldn't happen here)
         await updateTransaction(update.id, update.data);
       }
 
@@ -276,6 +311,7 @@ const Transactions: React.FC = () => {
       setShowBulkForm(false);
       loadExerciseData();
     } catch (err) {
+      console.error(err);
       showToast("Erreur lors de l'enregistrement", "error");
     }
   };
@@ -304,9 +340,32 @@ const Transactions: React.FC = () => {
     ex.libelle.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
-  const filteredTransactions = transactions.filter(tx => 
-    (tx.title_name || '').toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const groupedTransactions = useMemo(() => {
+    const groups = new Map<number, { title_id: number, title_name: string, type: string, total: number, is_exempt: number, transactions: Transaction[] }>();
+    transactions.forEach(tx => {
+      const key = tx.title_id;
+      if (!groups.has(key)) {
+        groups.set(key, { 
+          title_id: tx.title_id,
+          title_name: tx.title_name || 'Inconnu', 
+          type: tx.type, 
+          total: 0, 
+          is_exempt: tx.is_exempt, 
+          transactions: [] 
+        });
+      }
+      const group = groups.get(key)!;
+      group.total += tx.amount;
+      group.transactions.push(tx);
+    });
+    return Array.from(groups.values()).sort((a, b) => a.title_name.localeCompare(b.title_name));
+  }, [transactions]);
+
+  const toggleExpand = (titleId: number) => {
+    setExpandedTitles(prev => 
+      prev.includes(titleId) ? prev.filter(id => id !== titleId) : [...prev, titleId]
+    );
+  };
 
   if (view === 'list') {
     return (
@@ -450,48 +509,55 @@ const Transactions: React.FC = () => {
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.8rem' }}>
-              {bulkItems.map((item, index) => (
-                <div key={index} className="glass" style={{ display: 'grid', gridTemplateColumns: '1fr 150px 200px 100px 80px', gap: '1rem', alignItems: 'center', padding: '0.6rem 1rem', borderRadius: '12px' }}>
-                  <div>
-                    {item.isNew ? (
-                      <input type="text" placeholder="Entrez le nouveau titre..." value={item.title_name} onChange={(e) => updateBulkItem(index, 'title_name', e.target.value)} autoFocus />
-                    ) : (
-                      <span style={{ fontWeight: 600 }}>{item.title_name}</span>
-                    )}
+              {bulkItems.map((item, index) => {
+                const total = calculateTotal(item.entries);
+                return (
+                  <div key={index} className="glass" style={{ display: 'grid', gridTemplateColumns: '1fr 150px 200px 100px 80px', gap: '1rem', alignItems: 'center', padding: '0.6rem 1rem', borderRadius: '12px' }}>
+                    <div>
+                      {item.isNew ? (
+                        <input type="text" placeholder="Entrez le nouveau titre..." value={item.title_name} onChange={(e) => updateBulkItem(index, 'title_name', e.target.value)} autoFocus />
+                      ) : (
+                        <span style={{ fontWeight: 600 }}>{item.title_name}</span>
+                      )}
+                    </div>
+                    <div>
+                      <select value={item.type} onChange={(e) => updateBulkItem(index, 'type', e.target.value)} style={{ padding: '0.3rem', fontSize: '0.85rem' }}>
+                        <option value="increase">Entrée</option>
+                        <option value="decrease">Sortie</option>
+                        <option value="dime">Dîme</option>
+                        <option value="missionnaire">Missionnaire</option>
+                      </select>
+                    </div>
+                    <div>
+                      {item.type === 'dime' || item.type === 'missionnaire' ? (
+                        <div style={{ position: 'relative' }}>
+                          <input type="number" placeholder="%" value={item.percentage} onChange={(e) => updateBulkItem(index, 'percentage', e.target.value)} style={{ paddingRight: '1.5rem' }} />
+                          <Percent size={14} style={{ position: 'absolute', right: '0.5rem', top: '50%', transform: 'translateY(-50%)', opacity: 0.5 }} />
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                           <button type="button" className="btn glass" style={{ fontSize: '0.8rem', padding: '0.3rem 0.6rem', flex: 1, textAlign: 'left' }} onClick={() => setSubEntryModal({ index })}>
+                             {total > 0 ? `${total.toLocaleString()} FCFA` : 'Ajouter montant...'}
+                           </button>
+                        </div>
+                      )}
+                    </div>
+                    <div>
+                      {item.type === 'increase' && (
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', justifyContent: 'center' }}>
+                          <input type="checkbox" checked={item.is_exempt} onChange={(e) => updateBulkItem(index, 'is_exempt', e.target.checked)} />
+                          <ShieldCheck size={16} color={item.is_exempt ? '#fb7185' : 'var(--text-secondary)'} />
+                        </label>
+                      )}
+                    </div>
+                    <div style={{ textAlign: 'right' }}>
+                      <button className="btn-icon" style={{ color: '#fb7185' }} onClick={() => setBulkItems(bulkItems.filter((_, i) => i !== index))}>
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
                   </div>
-                  <div>
-                    <select value={item.type} onChange={(e) => updateBulkItem(index, 'type', e.target.value)} style={{ padding: '0.3rem', fontSize: '0.85rem' }}>
-                      <option value="increase">Entrée</option>
-                      <option value="decrease">Sortie</option>
-                      <option value="dime">Dîme</option>
-                      <option value="missionnaire">Missionnaire</option>
-                    </select>
-                  </div>
-                  <div>
-                    {item.type === 'dime' || item.type === 'missionnaire' ? (
-                      <div style={{ position: 'relative' }}>
-                        <input type="number" placeholder="%" value={item.percentage} onChange={(e) => updateBulkItem(index, 'percentage', e.target.value)} style={{ paddingRight: '1.5rem' }} />
-                        <Percent size={14} style={{ position: 'absolute', right: '0.5rem', top: '50%', transform: 'translateY(-50%)', opacity: 0.5 }} />
-                      </div>
-                    ) : (
-                      <input type="number" placeholder="0.00" value={item.amount} onChange={(e) => updateBulkItem(index, 'amount', e.target.value)} />
-                    )}
-                  </div>
-                  <div>
-                    {item.type === 'increase' && (
-                      <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', justifyContent: 'center' }}>
-                        <input type="checkbox" checked={item.is_exempt} onChange={(e) => updateBulkItem(index, 'is_exempt', e.target.checked)} />
-                        <ShieldCheck size={16} color={item.is_exempt ? '#fb7185' : 'var(--text-secondary)'} />
-                      </label>
-                    )}
-                  </div>
-                  <div style={{ textAlign: 'right' }}>
-                    <button className="btn-icon" style={{ color: '#fb7185' }} onClick={() => setBulkItems(bulkItems.filter((_, i) => i !== index))}>
-                      <Trash2 size={16} />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
@@ -510,11 +576,27 @@ const Transactions: React.FC = () => {
             <Search size={18} style={{ position: 'absolute', left: '1rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)' }} />
             <input type="text" placeholder="Rechercher dans cet exercice..." style={{ paddingLeft: '2.5rem' }} value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
           </div>
-          <div style={{ display: 'flex', gap: '1rem' }}>
-            <button className="glass btn-icon" title="Exporter Excel" onClick={() => exportTransactionsToExcel(transactions, `Exercice_${selectedExercise?.libelle}`)}>
+          <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
+            <div className="glass" style={{ padding: '0.3rem', borderRadius: '8px', display: 'flex', gap: '0.2rem' }}>
+              <button 
+                className={`btn ${reportFormat === 'standard' ? 'btn-primary' : 'glass'}`} 
+                style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }}
+                onClick={() => setReportFormat('standard')}
+              >
+                Standard
+              </button>
+              <button 
+                className={`btn ${reportFormat === 'detailed' ? 'btn-primary' : 'glass'}`} 
+                style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }}
+                onClick={() => setReportFormat('detailed')}
+              >
+                Détail
+              </button>
+            </div>
+            <button className="glass btn-icon" title="Exporter Excel" onClick={() => exportTransactionsToExcel(transactions, `Exercice_${selectedExercise?.libelle}`, reportFormat)}>
               <FileSpreadsheet size={24} color="var(--primary)" />
             </button>
-            <button className="glass btn-icon" title="Exporter PDF" onClick={() => exportTransactionsToPDF(transactions, `Rapport_${selectedExercise?.libelle}`)}>
+            <button className="glass btn-icon" title="Exporter PDF" onClick={() => exportTransactionsToPDF(transactions, `Rapport_${selectedExercise?.libelle}`, reportFormat)}>
               <FileText size={24} color="var(--primary)" />
             </button>
           </div>
@@ -532,31 +614,60 @@ const Transactions: React.FC = () => {
           <tbody>
             {loading ? (
               <tr><td colSpan={4} style={{ textAlign: 'center', padding: '2rem' }}>Chargement...</td></tr>
-            ) : filteredTransactions.length === 0 ? (
+            ) : groupedTransactions.length === 0 ? (
               <tr><td colSpan={4} style={{ textAlign: 'center', padding: '2rem' }}>Aucune transaction enregistrée.</td></tr>
-            ) : filteredTransactions.map(tx => (
-              <tr key={tx.id}>
-                <td style={{ fontWeight: 500 }}>
-                  {tx.title_name}
-                  {tx.is_exempt === 1 && <ShieldCheck size={14} style={{ marginLeft: '0.5rem', color: '#fb7185', display: 'inline' }} />}
-                </td>
-                <td>
-                  <span className={`badge badge-${tx.type === 'increase' ? 'increase' : 'decrease'}`}>
-                    {tx.type === 'increase' ? 'Entrée' : tx.type === 'dime' ? 'Dîme' : tx.type === 'missionnaire' ? 'Missionnaire' : 'Sortie'}
-                  </span>
-                </td>
-                <td className={tx.type === 'increase' ? 'increase' : 'decrease'} style={{ fontWeight: 600 }}>
-                  {tx.type === 'increase' ? '+' : '-'} {tx.amount.toLocaleString()} FCFA
-                </td>
-                <td style={{ textAlign: 'right' }}>
-                  <button className="btn-icon" style={{ color: '#fb7185' }} onClick={() => {
-                    if (confirm("Supprimer cette transaction ?")) handleDeleteTransaction(tx.id);
-                  }}>
-                    <Trash2 size={18} />
-                  </button>
-                </td>
-              </tr>
-            ))}
+            ) : groupedTransactions.map(group => {
+              const isExpanded = reportFormat === 'detailed' || expandedTitles.includes(group.title_id);
+              return (
+                <React.Fragment key={group.title_id}>
+                  <tr 
+                    style={{ cursor: 'pointer', background: isExpanded ? 'rgba(var(--primary-rgb), 0.05)' : 'transparent' }}
+                    onClick={() => toggleExpand(group.title_id)}
+                  >
+                    <td style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <ChevronRight size={16} style={{ transition: 'transform 0.2s', transform: isExpanded ? 'rotate(90deg)' : 'none', opacity: 0.5 }} />
+                      {group.title_name}
+                      {group.is_exempt === 1 && <ShieldCheck size={14} style={{ marginLeft: '0.5rem', color: '#fb7185', display: 'inline' }} />}
+                    </td>
+                    <td>
+                      <span className={`badge badge-${group.type === 'increase' ? 'increase' : 'decrease'}`}>
+                        {group.type === 'increase' ? 'Entrée' : group.type === 'dime' ? 'Dîme' : group.type === 'missionnaire' ? 'Missionnaire' : 'Sortie'}
+                      </span>
+                    </td>
+                    <td className={group.type === 'increase' ? 'increase' : 'decrease'} style={{ fontWeight: 700 }}>
+                      {group.type === 'increase' ? '+' : '-'} {group.total.toLocaleString()} FCFA
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginRight: '1rem' }}>
+                        {group.transactions.length} ligne(s)
+                      </span>
+                    </td>
+                  </tr>
+                  {isExpanded && group.transactions.map(tx => (
+                    <tr key={tx.id} style={{ background: 'rgba(var(--primary-rgb), 0.02)', fontSize: '0.9rem' }}>
+                      <td style={{ paddingLeft: '2.5rem', color: 'var(--text-secondary)' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column' }}>
+                          <span style={{ fontSize: '0.75rem', fontWeight: 600 }}>{new Date(tx.date).toLocaleDateString()}</span>
+                          <span>{tx.description || 'Sans description'}</span>
+                        </div>
+                      </td>
+                      <td></td>
+                      <td className={tx.type === 'increase' ? 'increase' : 'decrease'} style={{ opacity: 0.8 }}>
+                        {tx.amount.toLocaleString()} FCFA
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        <button className="btn-icon" style={{ color: '#fb7185', padding: '0.2rem' }} onClick={(e) => {
+                          e.stopPropagation();
+                          if (confirm("Supprimer cette ligne ?")) handleDeleteTransaction(tx.id);
+                        }}>
+                          <Trash2 size={14} />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </React.Fragment>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -599,6 +710,85 @@ const Transactions: React.FC = () => {
               <div style={{ marginTop: '0.5rem', fontSize: '0.8rem', color: stats.balanceGrowth >= 0 ? '#4ade80' : '#fb7185' }}>
                 {stats.balanceGrowth >= 0 ? '+' : ''}{stats.balanceGrowth}% vs mois dernier
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Sub-entry Management Modal */}
+      {subEntryModal !== null && (
+        <div className="modal-overlay">
+          <div className="glass card modal-content" style={{ width: '600px', maxWidth: '90%' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+              <h3>Détails pour: {bulkItems[subEntryModal.index].title_name}</h3>
+              <button className="btn-icon" onClick={() => setSubEntryModal(null)}><X size={20}/></button>
+            </div>
+            
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <div style={{ textAlign: 'right' }}>
+                <button className="btn btn-primary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }} onClick={() => {
+                  const items = [...bulkItems[subEntryModal.index].entries];
+                  items.push({
+                    amount: '',
+                    description: '',
+                    date: new Date(selectedExercise!.year, selectedExercise!.month - 1, 1).toISOString().split('T')[0]
+                  });
+                  updateSubEntries(subEntryModal.index, items);
+                }}>
+                  <Plus size={16} /> Ajouter une ligne
+                </button>
+              </div>
+
+              <div style={{ maxHeight: '300px', overflowY: 'auto' }}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>DATE</th>
+                      <th>MOTIF / DESCRIPTION</th>
+                      <th>MONTANT</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bulkItems[subEntryModal.index].entries.map((entry, eIdx) => (
+                      <tr key={eIdx}>
+                        <td style={{ width: '150px' }}>
+                          <input type="date" value={entry.date} onChange={(e) => {
+                            const entries = [...bulkItems[subEntryModal.index].entries];
+                            entries[eIdx].date = e.target.value;
+                            updateSubEntries(subEntryModal.index, entries);
+                          }} style={{ fontSize: '0.8rem' }} />
+                        </td>
+                        <td>
+                          <input type="text" placeholder="Motif..." value={entry.description} onChange={(e) => {
+                            const entries = [...bulkItems[subEntryModal.index].entries];
+                            entries[eIdx].description = e.target.value;
+                            updateSubEntries(subEntryModal.index, entries);
+                          }} style={{ fontSize: '0.8rem' }} />
+                        </td>
+                        <td style={{ width: '120px' }}>
+                          <input type="number" placeholder="0.00" value={entry.amount} onChange={(e) => {
+                            const entries = [...bulkItems[subEntryModal.index].entries];
+                            entries[eIdx].amount = e.target.value;
+                            updateSubEntries(subEntryModal.index, entries);
+                          }} style={{ fontSize: '0.8rem' }} />
+                        </td>
+                        <td style={{ width: '40px' }}>
+                          <button className="btn-icon" style={{ color: '#fb7185' }} onClick={() => {
+                            const entries = bulkItems[subEntryModal.index].entries.filter((_, i) => i !== eIdx);
+                            updateSubEntries(subEntryModal.index, entries);
+                          }}>
+                            <Trash2 size={16} />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div style={{ marginTop: '2rem', display: 'flex', justifyContent: 'flex-end' }}>
+              <button className="btn btn-primary" onClick={() => setSubEntryModal(null)}>Terminer</button>
             </div>
           </div>
         </div>
