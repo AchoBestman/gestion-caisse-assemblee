@@ -72,7 +72,6 @@ const Transactions: React.FC = () => {
   const [showExerciseModal, setShowExerciseModal] = useState(false);
   const [showBulkForm, setShowBulkForm] = useState(false);
   const [subEntryModal, setSubEntryModal] = useState<{ index: number } | null>(null);
-  const [showConfirmDelete, setShowConfirmDelete] = useState<{type: 'exercise' | 'transaction', id: number} | null>(null);
   const [expandedTitles, setExpandedTitles] = useState<number[]>([]);
   const [reportFormat, setReportFormat] = useState<'standard' | 'detailed'>('standard');
 
