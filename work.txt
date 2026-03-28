@@ -1,0 +1,21 @@
+je veux un petit tableau de bord executable sur mon MAC. stack (vite, sqlite, tauri) pour gerer la caisse de mon eglise.
+
+une table : 
+
+-assemblies(id, nom, addresse, city_id, country_id)
+-cities(name, country_id)
+-countries(sigle, name)
+-users(id, email, full_name, phone, password)
+-roles(id, slug, name)
+-role_users(id, role_id, user_id)
+-titles(id, name)
+-caisses(id, title_id, date, type(increase, decrease), amount)
+
+seeds par defaut au lancement: users (root, admin), roles(root, admin), countries(congo), cities(brazzaville)
+assemblies(chateaux d'eaux)
+
+possiblite d'exporter les rapports pdf et execel, par mois, intervalle de mois, annee, jour et d'autres fitres.
+
+increase dans type de caisse pour dire c'est un ajout et decrease pour dire retrait.
+
+title permet de definir le libelle de la depense comme les depenses peut varier par mois mais ne peut pas changer de titre c'est pourquoi il est dynamique. 
