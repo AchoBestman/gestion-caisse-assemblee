@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Plus, Tag, Trash2, AlertCircle, Edit2, Check, X, Search, Eye, EyeOff, ArrowUp, ArrowDown } from 'lucide-react';
+import { Plus, Tag, Trash2, AlertCircle, Edit2, Check, X, Search, Eye, EyeOff, ArrowUp, ArrowDown, GripVertical } from 'lucide-react';
 import { fetchTitles, addTitle, updateTitle, deleteTitle, updateTitleStatus, Title, updateTitleOrder } from '../db';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
@@ -22,25 +22,66 @@ const Settings: React.FC = () => {
   const handleMove = async (index: number, direction: 'up' | 'down') => {
     const newIndex = direction === 'up' ? index - 1 : index + 1;
     if (newIndex < 0 || newIndex >= titles.length) return;
+    handleMoveToIndex(index, newIndex);
+  };
 
-    const item1 = titles[index];
-    const item2 = titles[newIndex];
+  const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
+
+  const handleMoveToIndex = async (fromIndex: number, toIndex: number) => {
+    if (fromIndex === toIndex) return;
+    const newTitles = [...titles];
+    const item = newTitles.splice(fromIndex, 1)[0];
+    newTitles.splice(toIndex, 0, item);
+    
+    setTitles(newTitles);
 
     try {
-      // Swap order values
-      const order1 = item1.sort_order;
-      const order2 = item2.sort_order;
-      
-      // If order is equal (e.g. both 0), we need to ensure they have distinct orders
-      const finalOrder1 = order1 === order2 ? (direction === 'up' ? order1 - 1 : order1 + 1) : order2;
-      const finalOrder2 = order1;
-
-      await updateTitleOrder(item1.id, finalOrder1);
-      await updateTitleOrder(item2.id, finalOrder2);
-      
-      await loadTitles();
+      for (let i = 0; i < newTitles.length; i++) {
+        await updateTitleOrder(newTitles[i].id, i + 1);
+      }
     } catch (err) {
-      showToast("Erreur lors du déplacement", "error");
+      showToast("Erreur lors de la réorganisation", "error");
+      loadTitles();
+    }
+  };
+
+  const onDragStart = (e: React.DragEvent, index: number) => {
+    if (searchTerm || editingId !== null) return; 
+    setDraggedIndex(index);
+    e.dataTransfer.setData("text/plain", index.toString());
+    e.dataTransfer.effectAllowed = "move";
+    
+    // Create a custom drag image if needed, or just let it be
+    const target = e.currentTarget as HTMLElement;
+    target.style.opacity = '0.4';
+  };
+
+  const onDragEnter = (index: number) => {
+    if (draggedIndex === null || draggedIndex === index) return;
+    
+    // Live swap
+    const newTitles = [...titles];
+    const item = newTitles.splice(draggedIndex, 1)[0];
+    newTitles.splice(index, 0, item);
+    
+    setTitles(newTitles);
+    setDraggedIndex(index);
+  };
+
+  const onDragEnd = async (e: React.DragEvent) => {
+    const target = e.currentTarget as HTMLElement;
+    target.style.opacity = '1';
+    
+    if (draggedIndex === null) return;
+    setDraggedIndex(null);
+
+    try {
+      for (let i = 0; i < titles.length; i++) {
+        await updateTitleOrder(titles[i].id, i + 1);
+      }
+    } catch (err) {
+      showToast("Erreur lors de la sauvegarde de l'ordre", "error");
+      loadTitles();
     }
   };
 
@@ -184,7 +225,27 @@ const Settings: React.FC = () => {
             {titles
               .filter(t => t.name.toLowerCase().includes(searchTerm.toLowerCase()))
               .map((title, index) => (
-              <div key={title.id} className="glass" style={{ padding: '0.8rem 1rem', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', border: '1px solid var(--glass-border)' }}>
+              <div 
+                key={title.id} 
+                className={`glass ${draggedIndex === index ? 'dragging' : ''}`} 
+                style={{ 
+                  padding: '0.8rem 1rem', 
+                  borderRadius: '12px', 
+                  display: 'flex', 
+                  alignItems: 'center', 
+                  justifyContent: 'space-between', 
+                  border: '1px solid var(--glass-border)',
+                  cursor: searchTerm ? 'default' : 'grab',
+                  opacity: draggedIndex === index ? 0.5 : 1,
+                  transition: 'transform 0.2s',
+                  background: draggedIndex === index ? 'rgba(var(--primary-rgb), 0.1)' : 'var(--glass)'
+                }}
+                draggable={!searchTerm && editingId === null}
+                onDragStart={(e) => onDragStart(e, index)}
+                onDragEnter={() => onDragEnter(index)}
+                onDragOver={(e) => e.preventDefault()}
+                onDragEnd={onDragEnd}
+              >
                 {editingId === title.id ? (
                   <div style={{ display: 'flex', gap: '0.5rem', width: '100%' }}>
                     <input 
@@ -204,6 +265,11 @@ const Settings: React.FC = () => {
                 ) : (
                   <>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                      {!searchTerm && (
+                        <div style={{ color: 'var(--text-secondary)', opacity: 0.4, cursor: 'grab' }}>
+                          <GripVertical size={20} />
+                        </div>
+                      )}
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
                         <button 
                           className="btn-icon" 

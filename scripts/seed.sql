@@ -29,12 +29,17 @@ WHERE r.slug = 'admin' AND u.email = 'admin@localhost';
 
 -- Other data
 INSERT OR IGNORE INTO titles (name, is_active) VALUES 
-('Offrandes', 1), 
-('Dîmes', 1), 
-('Loyer', 1), 
-('Électricité', 1), 
-('Soutien', 1), 
-('Entretien', 1),
-('Missionnaire', 1);
+('Dîmes et offrandes', 1), 
+('Dîmes des dîmes', 1), 
+('Offrandes missionnaires', 1), 
+('Dons des frères et soeurs', 1), 
+("Aides aux impriméries", 1),
+("Aides aux consacrés", 1),
+("Aides aux vierges et orphelin(e)s", 1),
+("Aides aux veuves et personnes agés", 1),
+("Aides aux malades", 1),
+("Cas sociaux", 1),
+("Besoins assemblée", 1),
+("Offrandes de l'assemblée", 1);
 
 PRAGMA foreign_keys = ON;

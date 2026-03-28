@@ -264,10 +264,10 @@ const Transactions: React.FC = () => {
     }
 
     try {
-      const toCreate = [];
-      const toUpdate = [];
+      const toCreate: any[] = [];
+      const toUpdate: { id: number, data: any }[] = [];
 
-      for (const item of itemsToProcess) {
+      for (const item of bulkItems) {
         let titleId = item.title_id;
         if (item.isNew && item.title_name.trim()) {
           titleId = await addTitleSimple(item.title_name.trim());
@@ -276,22 +276,36 @@ const Transactions: React.FC = () => {
         if (titleId) {
           const isDynamic = item.type === 'dime' || item.type === 'missionnaire';
           
-          for (const entry of item.entries) {
-            const data: any = {
+          // If it's a dynamic type and has NO entries, create one to store the percentage
+          if (isDynamic && item.entries.length === 0) {
+            toCreate.push({
               title_id: titleId,
-              date: entry.date,
+              date: new Date(selectedExercise!.year, selectedExercise!.month - 1, 1).toISOString().split('T')[0],
               type: item.type,
-              amount: isDynamic ? 0 : parseFloat(entry.amount) || 0,
-              is_exempt: item.is_exempt ? 1 : 0,
-              percentage: isDynamic ? parseFloat(item.percentage) || 0 : null,
+              amount: 0,
+              is_exempt: 0,
+              percentage: parseFloat(item.percentage) || 0,
               exercise_id: selectedExercise!.id,
-              description: entry.description
-            };
+              description: 'Prélèvement automatique'
+            });
+          } else {
+            for (const entry of item.entries) {
+              const data: any = {
+                title_id: titleId,
+                date: entry.date,
+                type: item.type,
+                amount: isDynamic ? 0 : parseFloat(entry.amount) || 0,
+                is_exempt: item.is_exempt ? 1 : 0,
+                percentage: isDynamic ? parseFloat(item.percentage) || 0 : null,
+                exercise_id: selectedExercise!.id,
+                description: entry.description
+              };
 
-            if (entry.id) {
-              toUpdate.push({ id: entry.id, data });
-            } else if (parseFloat(entry.amount) > 0 || isDynamic) {
-              toCreate.push(data);
+              if (entry.id) {
+                toUpdate.push({ id: entry.id, data });
+              } else if (parseFloat(entry.amount) > 0 || isDynamic) {
+                toCreate.push(data);
+              }
             }
           }
         }
