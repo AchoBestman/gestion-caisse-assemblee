@@ -607,10 +607,16 @@ const Transactions: React.FC = () => {
                 Détail
               </button>
             </div>
-            <button className="glass btn-icon" title="Exporter Excel" onClick={() => exportTransactionsToExcel(transactions, `Exercice_${selectedExercise?.libelle}`, reportFormat)}>
+            <button className="glass btn-icon" title="Exporter Excel" onClick={() => {
+               exportTransactionsToExcel(transactions, `Exercice_${selectedExercise?.libelle}`, reportFormat);
+               showToast("Export Excel réussi ! Recherchez le fichier dans vos Téléchargements.", "info");
+            }}>
               <FileSpreadsheet size={24} color="var(--primary)" />
             </button>
-            <button className="glass btn-icon" title="Exporter PDF" onClick={() => exportTransactionsToPDF(transactions, `Rapport_${selectedExercise?.libelle}`, reportFormat)}>
+            <button className="glass btn-icon" title="Exporter PDF" onClick={() => {
+               exportTransactionsToPDF(transactions, `Rapport_${selectedExercise?.libelle}`, reportFormat);
+               showToast("Export PDF réussi ! Recherchez le fichier dans vos Téléchargements.", "info");
+            }}>
               <FileText size={24} color="var(--primary)" />
             </button>
           </div>

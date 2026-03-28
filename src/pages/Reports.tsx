@@ -12,9 +12,11 @@ import {
 import { fetchTransactions, fetchTitles, Title, Transaction } from '../db';
 import { exportTransactionsToExcel, exportTransactionsToPDF } from '../utils/exportUtils';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 
 const Reports: React.FC = () => {
   const { user } = useAuth();
+  const { showToast } = useToast();
   const [filterType, setFilterType] = useState('month');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -80,10 +82,12 @@ const Reports: React.FC = () => {
 
   const exportExcel = () => {
     exportTransactionsToExcel(filteredData, 'Rapport_Financier');
+    showToast("Export Excel réussi ! Recherchez le fichier dans vos Téléchargements.", "info");
   };
 
   const exportPDF = () => {
     exportTransactionsToPDF(filteredData, 'Rapport Financier - Caisse Église');
+    showToast("Export PDF réussi ! Recherchez le fichier dans vos Téléchargements.", "info");
   };
 
   return (
