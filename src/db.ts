@@ -66,7 +66,6 @@ export const loginUser = async (email: string, password: string) => {
 
 export const fetchTransactions = async (assembly_id: number) => {
   const sqlite = await getDb();
-  const base = await getTitheBase(assembly_id);
   const query = `
     SELECT c.*, t.name as title_name, t.is_active
     FROM caisses c
@@ -76,9 +75,22 @@ export const fetchTransactions = async (assembly_id: number) => {
   `;
 
   const results = await sqlite.select<Transaction[]>(query, [assembly_id]);
+  
+  // Identify all exercise IDs in these results to calculate bases
+  const uniqueExIds = [...new Set(results.map(r => r.exercise_id).filter(id => id !== null))];
+  const bases = new Map<number, number>();
+  
+  for (const id of uniqueExIds) {
+    if (id) {
+       const b = await getTitheBase(assembly_id, undefined, id);
+       bases.set(id, b);
+    }
+  }
+
   return results.map(tx => {
-    if ((tx.type === 'dime' || tx.type === 'missionnaire') && tx.percentage) {
-      return { ...tx, amount: (tx.percentage / 100) * base };
+    if ((tx.type === 'dime' || tx.type === 'missionnaire') && tx.exercise_id && tx.percentage) {
+      const b = bases.get(tx.exercise_id) || 0;
+      return { ...tx, amount: (tx.percentage / 100) * b };
     }
     return tx;
   });
@@ -257,7 +269,8 @@ export const getStats = async (assembly_id: number) => {
     last = await calculateForPeriod(lastMonthPrefix);
   }
 
-  const total = await calculateForPeriod(null);
+  const allTxs = await fetchTransactions(assembly_id);
+  const globalBalance = allTxs.reduce((sum, tx) => sum + (tx.type === 'increase' ? tx.amount : -tx.amount), 0);
 
   const calcGrowth = (curr: number, prev: number) => {
     if (prev === 0) return curr > 0 ? 100 : 0;
@@ -267,7 +280,7 @@ export const getStats = async (assembly_id: number) => {
   return {
     income: current.income,
     expenses: current.expenses,
-    balance: total.income - total.expenses,
+    balance: globalBalance,
     periodLabel,
     incomeGrowth: calcGrowth(current.income, last.income),
     expensesGrowth: calcGrowth(current.expenses, last.expenses),
