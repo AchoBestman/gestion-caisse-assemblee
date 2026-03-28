@@ -463,7 +463,7 @@ export const getExerciseStats = async (exerciseId: number, assembly_id: number) 
     const staticExp = staticRes[0]?.total || 0;
     const dynamicExp = dynamicRes.reduce((acc, curr) => acc + (curr.percentage / 100) * base, 0);
     
-    return { income: inc, expenses: staticExp + dynamicExp };
+    return { income: inc, expenses: staticExp + dynamicExp, titheBase: base };
   };
 
   const currentStats = await calculateForExercise(exerciseId);
@@ -474,7 +474,7 @@ export const getExerciseStats = async (exerciseId: number, assembly_id: number) 
     [assembly_id, ex.year, ex.year, ex.month]
   );
   
-  const lastStats = prevEx.length > 0 ? await calculateForExercise(prevEx[0].id) : { income: 0, expenses: 0 };
+  const lastStats = prevEx.length > 0 ? await calculateForExercise(prevEx[0].id) : { income: 0, expenses: 0, titheBase: 0 };
 
   const calcGrowth = (curr: number, prev: number) => {
     if (prev === 0) return curr > 0 ? 100 : 0;
@@ -485,6 +485,7 @@ export const getExerciseStats = async (exerciseId: number, assembly_id: number) 
     income: currentStats.income,
     expenses: currentStats.expenses,
     balance: currentStats.income - currentStats.expenses,
+    titheBase: currentStats.titheBase,
     incomeGrowth: calcGrowth(currentStats.income, lastStats.income),
     expensesGrowth: calcGrowth(currentStats.expenses, lastStats.expenses),
     balanceGrowth: calcGrowth(currentStats.income - currentStats.expenses, lastStats.income - lastStats.expenses)

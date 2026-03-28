@@ -13,47 +13,55 @@ const getTypeLabel = (type: string) => {
   }
 };
 
-const groupTransactions = (data: Transaction[]) => {
-  const groups = new Map<string, { title: string, type: string, total: number, count: number }>();
+const groupTransactionsByTitle = (data: Transaction[]) => {
+  const groups = new Map<number, { title: string, type: string, total: number, items: Transaction[] }>();
   data.forEach(t => {
-    const key = `${t.title_id}_${t.type}`;
+    const key = t.title_id;
     if (!groups.has(key)) {
-      groups.set(key, { title: t.title_name || 'Inconnu', type: t.type, total: 0, count: 0 });
+      groups.set(key, { title: t.title_name || 'Inconnu', type: t.type, total: 0, items: [] });
     }
     const group = groups.get(key)!;
     group.total += t.amount;
-    group.count += 1;
+    group.items.push(t);
   });
   return Array.from(groups.values()).sort((a, b) => a.title.localeCompare(b.title));
 };
 
 export const exportTransactionsToExcel = (data: Transaction[], filename: string = 'Export', format: 'standard' | 'detailed' = 'standard') => {
   let processedData: any[] = [];
+  const grouped = groupTransactionsByTitle(data);
 
   if (format === 'standard') {
-    const grouped = groupTransactions(data);
     processedData = grouped.map(g => ({
       Libellé: g.title,
       Type: getTypeLabel(g.type),
       Montant: g.total,
-      'Nombre de lignes': g.count
+      'Nombre de lignes': g.items.length
     }));
   } else {
-    processedData = data.sort((a, b) => (a.title_name || '').localeCompare(b.title_name || '')).map(t => ({
-      Libellé: t.title_name,
-      Date: t.date,
-      Motif: t.description || '-',
-      Type: getTypeLabel(t.type),
-      Montant: t.amount,
-      Exonéré: t.is_exempt ? 'Oui' : 'Non',
-      Pourcentage: t.percentage ? `${t.percentage}%` : '-'
-    }));
+    grouped.forEach(g => {
+      // Header for Title
+      processedData.push({ Libellé: g.title.toUpperCase(), Type: 'SECTION', Montant: g.total });
+      
+      g.items.forEach(t => {
+        processedData.push({
+          Libellé: `  - ${t.title_name}`,
+          Date: t.date,
+          Motif: t.description || '-',
+          Type: getTypeLabel(t.type),
+          Montant: t.amount,
+          Exonéré: t.is_exempt ? 'Oui' : 'Non',
+          Pourcentage: t.percentage ? `${t.percentage}%` : '-'
+        });
+      });
+      // Subtotal Spacer
+      processedData.push({});
+    });
   }
 
   const income = data.reduce((sum, t) => sum + (t.type === 'increase' ? t.amount : 0), 0);
   const expenses = data.reduce((sum, t) => sum + (t.type !== 'increase' ? t.amount : 0), 0);
   
-  // Add summary rows
   processedData.push({});
   processedData.push({ Libellé: 'RÉSUMÉ FINAL', Montant: income - expenses });
   processedData.push({ Libellé: 'Total Recu', Montant: income });
@@ -67,6 +75,8 @@ export const exportTransactionsToExcel = (data: Transaction[], filename: string 
 
 export const exportTransactionsToPDF = (data: Transaction[], title: string = 'Rapport Financier', format: 'standard' | 'detailed' = 'standard') => {
   const doc = new jsPDF();
+  const grouped = groupTransactionsByTitle(data);
+  
   doc.setFontSize(18);
   doc.text(`${title} (${format === 'detailed' ? 'Détaillé' : 'Standard'})`, 14, 15);
   
@@ -74,23 +84,29 @@ export const exportTransactionsToPDF = (data: Transaction[], title: string = 'Ra
   let tableBody: any[][] = [];
 
   if (format === 'standard') {
-    const grouped = groupTransactions(data);
     tableHead = [['Libellé', 'Type', 'Montant Total', 'Lignes']];
     tableBody = grouped.map(g => [
       g.title,
       getTypeLabel(g.type),
       `${g.total.toLocaleString()} FCFA`,
-      g.count.toString()
+      g.items.length.toString()
     ]);
   } else {
-    tableHead = [['Libellé', 'Date', 'Motif / Description', 'Type', 'Montant']];
-    tableBody = data.sort((a, b) => (a.title_name || '').localeCompare(b.title_name || '')).map(t => [
-      t.title_name,
-      new Date(t.date).toLocaleDateString(),
-      t.description || '-',
-      getTypeLabel(t.type),
-      `${t.amount.toLocaleString()} FCFA`
-    ]);
+    tableHead = [['Libellé / Détails', 'Date', 'Motif / Description', 'Type', 'Montant']];
+    grouped.forEach(g => {
+      // Group Header Row
+      tableBody.push([{ content: g.title, colSpan: 4, styles: { fillColor: [240, 240, 240], fontStyle: 'bold' } }, { content: `${g.total.toLocaleString()} FCFA`, styles: { fillColor: [240, 240, 240], fontStyle: 'bold' } }]);
+      
+      g.items.forEach(t => {
+        tableBody.push([
+           `    ${t.title_name}`,
+           new Date(t.date).toLocaleDateString(),
+           t.description || '-',
+           getTypeLabel(t.type),
+           `${t.amount.toLocaleString()} FCFA`
+        ]);
+      });
+    });
   }
 
   const income = data.reduce((sum, t) => sum + (t.type === 'increase' ? t.amount : 0), 0);
@@ -100,8 +116,9 @@ export const exportTransactionsToPDF = (data: Transaction[], title: string = 'Ra
     head: tableHead,
     body: tableBody,
     startY: 25,
-    styles: { fontSize: format === 'detailed' ? 8 : 9 },
-    headStyles: { fillColor: [79, 70, 229] }
+    styles: { fontSize: format === 'detailed' ? 7 : 9 },
+    headStyles: { fillColor: [79, 70, 229] },
+    columnStyles: { 0: { cellWidth: 50 }, 2: { cellWidth: 'auto' } }
   });
 
   const finalY = (doc as any).lastAutoTable.finalY + 10;
